@@ -53,21 +53,16 @@ export function canWrite(): boolean {
 /* ------------------------------------------------------------------ */
 
 export type Perm = 'READ' | 'WRITE' | 'DELETE';
-const granted: {[k in Perm]?: boolean} = {};
 
 /**
  * Checks and, if needed, asks for a Supernote file permission.
  * "Allow this time only" lasts for the current plugin session, so this is
- * called before every file operation (the check is fast once granted).
+ * called before every file operation. Nothing is cached.
  */
 export async function ensurePermission(kind: Perm): Promise<boolean> {
   const name = 'plugin.permission.FILE:' + kind;
   try {
-    const has = await PluginManager.hasPermission(name);
-    if (has === 1) {
-      granted[kind] = true;
-      return true;
-    }
+    if ((await PluginManager.hasPermission(name)) === 1) return true;
     const desc =
       kind === 'READ'
         ? 'Mathdown reads your Markdown notes in the Document folder.'
@@ -75,18 +70,11 @@ export async function ensurePermission(kind: Perm): Promise<boolean> {
         ? 'Mathdown saves Markdown notes and rendered formula images.'
         : 'Mathdown deletes the note you selected.';
     const res = await PluginManager.requestPermission(name, desc);
-    const ok = res === 1 || res === 2;
-    granted[kind] = ok;
-    return ok;
-  } catch (e) {
+    return res === 1 || res === 2;
+  } catch {
     // Older firmware without the permission system: try the operation anyway.
     return true;
   }
-}
-
-/** Forget cached grants (called when the plugin UI is hidden). */
-export function resetPermissionCache() {
-  (Object.keys(granted) as Perm[]).forEach(k => delete granted[k]);
 }
 
 function isShared(path: string): boolean {

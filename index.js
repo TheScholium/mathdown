@@ -13,7 +13,7 @@ import App from './App';
 import {name as appName} from './app.json';
 import {emit} from './src/bus';
 import {renderLassoSelection} from './src/note';
-import {loadSettings, resetPermissionCache} from './src/storage';
+import {loadSettings} from './src/storage';
 
 AppRegistry.registerComponent(appName, () => App);
 
@@ -70,10 +70,6 @@ PluginManager.registerPluginLifeListener({
   onMsg: msg => {
     const state = msg && msg.state;
     if (state === 2) emit('ui-shown');
-    if (state === 3 || state === 4) {
-      emit('ui-hidden');
-      // "Allow this time only" ends with the session; ask again next time.
-      resetPermissionCache();
-    }
+    if (state === 3 || state === 4) emit('ui-hidden');
   },
 });

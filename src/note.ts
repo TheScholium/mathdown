@@ -38,6 +38,9 @@ function escapeText(s: string): string {
 export function textToTeX(input: string): {tex: string; display: boolean} {
   const src = String(input || '').trim();
   if (!/(^|[^\\])\$/.test(src)) return {tex: stripDelimiters(src), display: true};
+  // A single formula with no prose: return it as typed.
+  const only = /^\s*(?:\$\$([\s\S]+?)\$\$|\$((?:\\\$|[^$])+?)\$)\s*$/.exec(src);
+  if (only) return {tex: (only[1] !== undefined ? only[1] : only[2]).trim(), display: true};
   const parts: string[] = [];
   let display = false;
   const re = /\$\$([\s\S]+?)\$\$|\$((?:\\\$|[^$])+?)\$/g;
@@ -57,9 +60,6 @@ export function textToTeX(input: string): {tex: string; display: boolean} {
   }
   const tail = src.slice(last);
   if (tail.trim()) parts.push('\\text{' + escapeText(tail.replace(/\s+/g, ' ')) + '}');
-  // A single formula with no prose: return it as typed.
-  const only = /^\s*(?:\$\$([\s\S]+?)\$\$|\$((?:\\\$|[^$])+?)\$)\s*$/.exec(src);
-  if (only) return {tex: (only[1] !== undefined ? only[1] : only[2]).trim(), display: true};
   return {tex: parts.join(''), display: display || parts.length === 1};
 }
 

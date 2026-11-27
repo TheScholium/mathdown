@@ -36,6 +36,7 @@ import {
   mkdirs,
   pushRecent,
   readText,
+  safeName,
   saveDraft,
   saveSettings,
   writeText,
@@ -124,6 +125,12 @@ function App(): React.JSX.Element {
 
   const session = useMemo(() => getSession(), []);
 
+  /** Stores the open note and cursor so that the next session starts where this one stopped. */
+  const stashDraft = () => {
+    const st = stateRef.current;
+    return saveDraft({path: st.path, text: textRef.current, dirty: st.dirty, savedAt: Date.now(), selection: sel.current.start});
+  };
+
   /* ---------------- start-up ---------------- */
 
   useEffect(() => {
@@ -186,9 +193,9 @@ function App(): React.JSX.Element {
   useEffect(
     () =>
       on('ui-hidden', () => {
-        const st = stateRef.current;
-        saveDraft({path: st.path, text: textRef.current, dirty: st.dirty, savedAt: Date.now(), selection: sel.current.start});
+        stashDraft();
       }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
@@ -350,7 +357,7 @@ function App(): React.JSX.Element {
 
   const onSaveAs = async (name: string, then?: () => void) => {
     setSavePrompt(null);
-    const clean = name.replace(/[\\/:*?"<>|]/g, '-').replace(/\.(md|markdown|txt)$/i, '').trim() || 'Untitled';
+    const clean = safeName(name);
     await mkdirs(settings.vaultDir);
     const target = settings.vaultDir + '/' + clean + '.md';
     const go = async () => {
@@ -545,7 +552,7 @@ function App(): React.JSX.Element {
       const res = await insertFormula(f.tex, f.display, settings);
       setStatus(res.message);
       if (res.ok && settings.closeAfterInsert) {
-        await saveDraft({path, text: textRef.current, dirty, savedAt: Date.now(), selection: sel.current.start});
+        await stashDraft();
         PluginManager.closePluginView();
       }
     } catch (e) {
@@ -556,7 +563,7 @@ function App(): React.JSX.Element {
   };
 
   const close = async () => {
-    await saveDraft({path, text: textRef.current, dirty, savedAt: Date.now(), selection: sel.current.start});
+    await stashDraft();
     PluginManager.closePluginView();
   };
 
@@ -594,28 +601,28 @@ function App(): React.JSX.Element {
     return (
       <ThemeProvider theme={theme}>
         {statusBar}
-      <FileBrowser
-        root={settings.vaultDir}
-        currentPath={path}
-        canWrite={canWrite()}
-        onClose={() => setScreen('editor')}
-        onOpen={p => leaveThen(() => openFile(p, {push: true}))}
-        onNew={p => leaveThen(() => newFile(p, {push: true}))}
-        onRenamed={(from, to) => {
-          if (from === path) setPath(to);
-          setHistory(h => h.map(x => (x === from ? to : x)));
-          refreshVault(settings.vaultDir);
-        }}
-        onDeleted={p => {
-          setHistory(h => h.filter(x => x !== p));
-          refreshVault(settings.vaultDir);
-          if (p === path) {
-            setPath(null);
-            setDirty(true);
-            setStatus('The open note was deleted; its text is still here.');
-          }
-        }}
-      />
+        <FileBrowser
+          root={settings.vaultDir}
+          currentPath={path}
+          canWrite={canWrite()}
+          onClose={() => setScreen('editor')}
+          onOpen={p => leaveThen(() => openFile(p, {push: true}))}
+          onNew={p => leaveThen(() => newFile(p, {push: true}))}
+          onRenamed={(from, to) => {
+            if (from === path) setPath(to);
+            setHistory(h => h.map(x => (x === from ? to : x)));
+            refreshVault(settings.vaultDir);
+          }}
+          onDeleted={p => {
+            setHistory(h => h.filter(x => x !== p));
+            refreshVault(settings.vaultDir);
+            if (p === path) {
+              setPath(null);
+              setDirty(true);
+              setStatus('The open note was deleted; its text is still here.');
+            }
+          }}
+        />
       </ThemeProvider>
     );
   }
@@ -624,17 +631,17 @@ function App(): React.JSX.Element {
     return (
       <ThemeProvider theme={theme}>
         {statusBar}
-      <SettingsScreen
-        settings={settings}
-        onClose={() => setScreen('editor')}
-        onSave={async s => {
-          if (s.vaultDir !== settings.vaultDir) refreshVault(s.vaultDir);
-          setSettings(s);
-          setScreen('editor');
-          const ok = await saveSettings(s);
-          setStatus(ok ? 'Settings saved.' : 'Settings are active but could not be stored.');
-        }}
-      />
+        <SettingsScreen
+          settings={settings}
+          onClose={() => setScreen('editor')}
+          onSave={async s => {
+            if (s.vaultDir !== settings.vaultDir) refreshVault(s.vaultDir);
+            setSettings(s);
+            setScreen('editor');
+            const ok = await saveSettings(s);
+            setStatus(ok ? 'Settings saved.' : 'Settings are active but could not be stored.');
+          }}
+        />
       </ThemeProvider>
     );
   }
@@ -643,7 +650,7 @@ function App(): React.JSX.Element {
   const folder = path ? path.slice(0, path.lastIndexOf('/')) : '';
   const crumb = path && folder !== settings.vaultDir && folder.startsWith(settings.vaultDir + '/') ? folder.slice(settings.vaultDir.length + 1).replace(/\//g, ' › ') + ' › ' : '';
   const words = (text.match(/\S+/g) || []).length;
-  const editorFont = settings.fontSize;
+  const fontSize = settings.fontSize;
 
   const editorView = (
     <TextInput
@@ -651,8 +658,8 @@ function App(): React.JSX.Element {
       style={{
         flex: 1,
         fontFamily: settings.editorFont === 'mono' ? face.mono : face.serif,
-        fontSize: settings.editorFont === 'mono' ? Math.round(editorFont * 0.9) : editorFont,
-        lineHeight: Math.round(editorFont * 1.5),
+        fontSize: settings.editorFont === 'mono' ? Math.round(fontSize * 0.9) : fontSize,
+        lineHeight: Math.round(fontSize * 1.5),
         color: pal.text,
         paddingHorizontal: 16,
         paddingVertical: 12,
@@ -719,115 +726,115 @@ function App(): React.JSX.Element {
 
   return (
     <ThemeProvider theme={theme}>
-    <View style={[S.fill, {paddingBottom: kbPad}]} onLayout={onRootLayout}>
-      {statusBar}
-      {/* Top bar */}
-      <View style={S.bar}>
-        <Button label="Files" icon="istari-codex" onPress={() => setScreen('files')} />
-        <View style={{flex: 1}} />
-        <Segmented<Mode>
-          value={mode}
-          onChange={m => {
-            setMode(m);
-            if (m !== 'edit') setPreviewSource(textRef.current);
-          }}
-          options={[
-            {value: 'edit', label: 'Edit'},
-            {value: 'split', label: 'Split'},
-            {value: 'view', label: 'View'},
-          ]}
-        />
-        <Button label="Save" disabled={busy || (!dirty && !!path)} onPress={() => save()} />
-        <Button label="Insert ∑" disabled={busy} onPress={doInsert} />
-        <Button label="Settings" icon="istari-key" iconOnly onPress={() => setScreen('settings')} />
-        <Button label="Close" icon="lucide-x" iconOnly onPress={() => leaveThen(close)} />
-      </View>
+      <View style={[S.fill, {paddingBottom: kbPad}]} onLayout={onRootLayout}>
+        {statusBar}
+        {/* Top bar */}
+        <View style={S.bar}>
+          <Button label="Files" icon="istari-codex" onPress={() => setScreen('files')} />
+          <View style={{flex: 1}} />
+          <Segmented<Mode>
+            value={mode}
+            onChange={m => {
+              setMode(m);
+              if (m !== 'edit') setPreviewSource(textRef.current);
+            }}
+            options={[
+              {value: 'edit', label: 'Edit'},
+              {value: 'split', label: 'Split'},
+              {value: 'view', label: 'View'},
+            ]}
+          />
+          <Button label="Save" disabled={busy || (!dirty && !!path)} onPress={() => save()} />
+          <Button label="Insert ∑" disabled={busy} onPress={doInsert} />
+          <Button label="Settings" icon="istari-key" iconOnly onPress={() => setScreen('settings')} />
+          <Button label="Close" icon="lucide-x" iconOnly onPress={() => leaveThen(close)} />
+        </View>
 
-      {/* Second bar */}
-      <View style={[S.row, {paddingHorizontal: 6, paddingVertical: 3, borderBottomWidth: 1, borderColor: pal.rule, backgroundColor: pal.bg0}]}>
-        {history.length ? <Button small label="Back" icon="lucide-arrow-left" onPress={goBack} /> : null}
-        {/* Istari view header: the note's path as a small-caps breadcrumb */}
-        <Text style={[S.barTitle, {fontSize: 17, marginHorizontal: 6}]} numberOfLines={1} ellipsizeMode="head" testID="note-title">
-          <Text style={{color: pal.faint}}>{crumb}</Text>
-          {noteName}
-          {dirty ? <Text style={{color: pal.gold}}>{' •'}</Text> : null}
-        </Text>
-        {mode !== 'view' ? (
-          <>
-            <Button small label="Undo" onPress={doUndo} />
-            <Button small label="Redo" onPress={doRedo} />
-            <Button small label="Symbols" active={showSnippets} onPress={() => setShowSnippets(v => !v)} />
-          </>
-        ) : null}
-        {mode !== 'edit' ? <Button small label="Render" onPress={() => setPreviewSource(textRef.current)} /> : null}
-        <Button
-          small
-          label="Help"
-          icon="istari-scroll"
-          onPress={() =>
-            leaveThen(() => {
-              if (path) setHistory(h => h.concat(path).slice(-BACK_LIMIT));
-              setPath(null);
-              setText(WELCOME);
-              setPreviewSource(WELCOME);
-              setDirty(false);
-              setMode('view');
-            })
-          }
-        />
-        <Text style={[S.status, {marginHorizontal: 6}]} numberOfLines={1}>
-          {progress[1] ? 'rendering ' + progress[0] + '/' + progress[1] + ' · ' : ''}
-          {words} words
-        </Text>
-      </View>
-
-      {!canWrite() ? (
-        <View style={S.banner}>
-          <Text style={S.bannerText}>
-            File module not loaded: you can read and preview, but not save. Reinstall mathdown.snplg.
+        {/* Second bar */}
+        <View style={[S.row, {paddingHorizontal: 6, paddingVertical: 3, borderBottomWidth: 1, borderColor: pal.rule, backgroundColor: pal.bg0}]}>
+          {history.length ? <Button small label="Back" icon="lucide-arrow-left" onPress={goBack} /> : null}
+          {/* Istari view header: the note's path as a small-caps breadcrumb */}
+          <Text style={[S.barTitle, {fontSize: 17, marginHorizontal: 6}]} numberOfLines={1} ellipsizeMode="head" testID="note-title">
+            <Text style={{color: pal.faint}}>{crumb}</Text>
+            {noteName}
+            {dirty ? <Text style={{color: pal.gold}}>{' •'}</Text> : null}
+          </Text>
+          {mode !== 'view' ? (
+            <>
+              <Button small label="Undo" onPress={doUndo} />
+              <Button small label="Redo" onPress={doRedo} />
+              <Button small label="Symbols" active={showSnippets} onPress={() => setShowSnippets(v => !v)} />
+            </>
+          ) : null}
+          {mode !== 'edit' ? <Button small label="Render" onPress={() => setPreviewSource(textRef.current)} /> : null}
+          <Button
+            small
+            label="Help"
+            icon="istari-scroll"
+            onPress={() =>
+              leaveThen(() => {
+                if (path) setHistory(h => h.concat(path).slice(-BACK_LIMIT));
+                setPath(null);
+                setText(WELCOME);
+                setPreviewSource(WELCOME);
+                setDirty(false);
+                setMode('view');
+              })
+            }
+          />
+          <Text style={[S.status, {marginHorizontal: 6}]} numberOfLines={1}>
+            {progress[1] ? 'rendering ' + progress[0] + '/' + progress[1] + ' · ' : ''}
+            {words} words
           </Text>
         </View>
-      ) : null}
 
-      {/* Body */}
-      <View style={{flex: 1}}>
-        {mode === 'edit' ? editorView : null}
-        {mode === 'view' ? previewView : null}
-        {mode === 'split' ? (
-          <>
-            <View style={{flex: 1}}>{editorView}</View>
-            <View style={{height: 1, backgroundColor: pal.goldDim}} />
-            <View style={{flex: 1}}>{previewView}</View>
-          </>
+        {!canWrite() ? (
+          <View style={S.banner}>
+            <Text style={S.bannerText}>
+              File module not loaded: you can read and preview, but not save. Reinstall mathdown.snplg.
+            </Text>
+          </View>
         ) : null}
-      </View>
 
-      {snippetBar}
-
-      {/* Status line */}
-      {status ? (
-        <View style={{borderTopWidth: 1, borderColor: pal.rule, backgroundColor: pal.bg0, paddingHorizontal: 12, paddingVertical: 5, flexDirection: 'row', alignItems: 'center'}}>
-          <Text style={[S.bannerText, {flex: 1, fontStyle: 'italic', color: pal.muted, letterSpacing: track(16, 0.005)}]} numberOfLines={2}>
-            {status}
-          </Text>
-          <Button small label="OK" onPress={() => setStatus('')} />
+        {/* Body */}
+        <View style={{flex: 1}}>
+          {mode === 'edit' ? editorView : null}
+          {mode === 'view' ? previewView : null}
+          {mode === 'split' ? (
+            <>
+              <View style={{flex: 1}}>{editorView}</View>
+              <View style={{height: 1, backgroundColor: pal.goldDim}} />
+              <View style={{flex: 1}}>{previewView}</View>
+            </>
+          ) : null}
         </View>
-      ) : null}
 
-      <Prompt
-        visible={!!savePrompt}
-        title="Save note as"
-        message={'In ' + settings.vaultDir.replace('/storage/emulated/0/', '') + ' (".md" is added).'}
-        initial={(() => {
-          const h = /^#\s+(.+)$/m.exec(text);
-          return h ? h[1].replace(/\$[^$]*\$/g, '').trim().slice(0, 60) : '';
-        })()}
-        okLabel="Save"
-        onOk={v => onSaveAs(v, savePrompt ? savePrompt.then : undefined)}
-        onCancel={() => setSavePrompt(null)}
-      />
-      <Confirm spec={confirm} onClose={() => setConfirm(null)} />
-    </View>
+        {snippetBar}
+
+        {/* Status line */}
+        {status ? (
+          <View style={{borderTopWidth: 1, borderColor: pal.rule, backgroundColor: pal.bg0, paddingHorizontal: 12, paddingVertical: 5, flexDirection: 'row', alignItems: 'center'}}>
+            <Text style={[S.bannerText, {flex: 1, fontStyle: 'italic', color: pal.muted, letterSpacing: track(16, 0.005)}]} numberOfLines={2}>
+              {status}
+            </Text>
+            <Button small label="OK" onPress={() => setStatus('')} />
+          </View>
+        ) : null}
+
+        <Prompt
+          visible={!!savePrompt}
+          title="Save note as"
+          message={'In ' + settings.vaultDir.replace('/storage/emulated/0/', '') + ' (".md" is added).'}
+          initial={(() => {
+            const h = /^#\s+(.+)$/m.exec(text);
+            return h ? h[1].replace(/\$[^$]*\$/g, '').trim().slice(0, 60) : '';
+          })()}
+          okLabel="Save"
+          onOk={v => onSaveAs(v, savePrompt ? savePrompt.then : undefined)}
+          onCancel={() => setSavePrompt(null)}
+        />
+        <Confirm spec={confirm} onClose={() => setConfirm(null)} />
+      </View>
     </ThemeProvider>
   );
 }
